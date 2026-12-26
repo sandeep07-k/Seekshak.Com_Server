@@ -1,0 +1,12 @@
+node_modules
+.env
+.env.*
+!.env.example
+uploads/*
+!uploads/.gitkeep
+private_uploads/*
+!private_uploads/.gitkeep
+config/*firebase-adminsdk*.json
+npm-debug.log*
+.DS_Store
+tempCodeRunnerFile.js

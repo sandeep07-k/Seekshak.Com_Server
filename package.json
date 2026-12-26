@@ -1,0 +1,40 @@
+{
+  "name": "seekshak-backend",
+  "version": "2.0.0",
+  "description": "Backend API for Seekshak.com — connecting students and tutors",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "nodemon index.js"
+  },
+  "keywords": [
+    "seekshak",
+    "tuition",
+    "tutor",
+    "student",
+    "express",
+    "mongodb"
+  ],
+  "author": "Seekshak",
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "compression": "^1.8.2",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "firebase-admin": "^13.2.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.16.5",
+    "mongoose-sequence": "^6.0.1",
+    "multer": "^2.0.2",
+    "nodemailer": "^7.0.5",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}
