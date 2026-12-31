@@ -12,6 +12,7 @@ router.get("/reverse-geocode", locationController.reverseGeocodeLocation);
 router.get("/eloc", locationController.resolveLocationEloc);
 
 // Protected location saving & nearby tutor discovery
+router.get("/me", requireAuth, locationController.getMyLocation);
 router.post("/update", requireAuth, validate(locationUpdateSchema), locationController.updateLocation);
 router.get("/nearby", requireAuth, locationController.getNearbyTutors);
 

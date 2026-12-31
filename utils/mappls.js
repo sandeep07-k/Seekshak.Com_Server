@@ -47,21 +47,48 @@ const titleCase = (s) =>
     .trim()
     .replace(/\b\w/g, (c) => c.toUpperCase());
 
+const isGenericStreet = (value) => {
+  const v = String(value || "").trim().toLowerCase();
+  return !v || v === "unnamed road" || v === "unknown road";
+};
+
+const cleanCityName = (value) =>
+  String(value || "")
+    .trim()
+    .replace(/\s+district$/i, "")
+    .trim();
+
 const normalizeMapplsAddress = (item = {}, fallbackLat, fallbackLon) => {
-  const sublocality = item.subSubLocality || item.subLocality || item.locality || "";
-  const area = item.subLocality || item.locality || item.poi || item.street || sublocality || "";
-  const city = item.city || item.district || item.subDistrict || "";
-  const state = item.state || "";
-  const pincode = item.pincode || "";
-  const country = item.area || "India";
+  const cleanStreet = isGenericStreet(item.street) ? "" : item.street.trim();
+  const subSubLocality = String(item.subSubLocality || "").trim();
+  const subLocality = String(item.subLocality || "").trim();
+  const locality = String(item.locality || "").trim();
+  const village = String(item.village || "").trim();
+  const subDistrict = String(item.subDistrict || "").trim();
+  const poi = String(item.poi || "").trim();
+
+  // Best human-readable neighborhood/sublocality (never "Unnamed Road")
+  const sublocality = subSubLocality || subLocality || village || poi || cleanStreet || "";
+
+  // Best broader area / locality
+  let area = locality || subLocality || village || subDistrict || poi || cleanStreet || "";
+  if (area && area.toLowerCase() === sublocality.toLowerCase() && subDistrict) {
+    area = subDistrict;
+  }
+
+  // Strip trailing " District" (e.g. "Patna District" -> "Patna")
+  const city = cleanCityName(item.city || item.district || subDistrict || "");
+  const state = String(item.state || "").trim();
+  const pincode = String(item.pincode || "").trim();
+  const country = String(item.area || "India").trim();
 
   return {
     provider: "mappls",
-    sublocality: sublocality.trim(),
-    area: area.trim(),
-    city: city.trim(),
-    state: state.trim(),
-    pincode: String(pincode).trim(),
+    sublocality,
+    area,
+    city,
+    state,
+    pincode,
     country: country.toLowerCase() === "india" ? "India" : country,
     formattedAddress: item.formatted_address || item.placeAddress || "",
     latitude: item.lat !== undefined ? Number(item.lat) : fallbackLat,

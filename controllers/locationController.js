@@ -16,9 +16,11 @@ const {
 } = require("../utils/mappls");
 
 // POST /api/location/update  (Protected)
+// Accepts { latitude, longitude, sublocality, area, city, state, country }
+// If address fields are omitted, auto-fills them via Mappls reverse geocode!
 const updateLocation = asyncHandler(async (req, res) => {
-  const { latitude, longitude, area = "", city = "", state = "", country = "", sublocality = "" } =
-    req.body;
+  const { latitude, longitude } = req.body;
+  let { sublocality = "", area = "", city = "", state = "", country = "" } = req.body;
 
   if (!isValidCoordinatePair(latitude, longitude)) {
     throw new AppError("Valid latitude and longitude are required", 400);
@@ -26,6 +28,28 @@ const updateLocation = asyncHandler(async (req, res) => {
 
   const user = await User.findOne({ userId: req.user.userId });
   if (!user) throw new AppError("User not found", 404);
+
+  // Auto-resolve missing address fields on the server (Mappls static key first)
+  let provider = "client";
+  if (!area.trim() || !city.trim() || !state.trim()) {
+    try {
+      const geo = await reverseGeocode({ lat: Number(latitude), lon: Number(longitude) });
+      provider = geo.provider || "mappls";
+      sublocality = sublocality.trim() || geo.sublocality || "";
+      area = area.trim() || geo.area || "";
+      city = city.trim() || geo.city || "";
+      state = state.trim() || geo.state || "";
+      country = country.trim() || geo.country || "India";
+    } catch (err) {
+      console.warn("Auto reverse-geocode on location update failed:", err.message);
+    }
+  }
+
+  sublocality = sublocality.trim();
+  area = area.trim();
+  city = city.trim();
+  state = state.trim();
+  country = country.trim() || "India";
 
   const coords = [Number(longitude), Number(latitude)];
   const approxArea = [sublocality, area, city].filter(Boolean).join(", ");
@@ -37,11 +61,11 @@ const updateLocation = asyncHandler(async (req, res) => {
         user: user._id,
         userId: user.userId,
         location: { type: "Point", coordinates: coords },
-        sublocality: sublocality.trim(),
-        area: area.trim(),
-        city: city.trim(),
-        state: state.trim(),
-        country: country.trim(),
+        sublocality,
+        area,
+        city,
+        state,
+        country,
       },
     },
     { upsert: true, new: true }
@@ -49,18 +73,52 @@ const updateLocation = asyncHandler(async (req, res) => {
 
   // Keep User document location in sync for fast directory queries
   user.location = { type: "Point", coordinates: coords };
-  user.sublocality = sublocality.trim();
-  user.area = area.trim();
-  user.city = city.trim();
-  user.state = state.trim();
-  user.country = country.trim();
+  user.sublocality = sublocality;
+  user.area = area;
+  user.city = city;
+  user.state = state;
+  user.country = country;
   if (approxArea) user.approxArea = approxArea;
   await user.save();
 
   res.status(200).json({
     success: true,
     message: "Location updated successfully",
-    location: { latitude: Number(latitude), longitude: Number(longitude), sublocality, area, city, state, country },
+    provider,
+    location: {
+      latitude: Number(latitude),
+      longitude: Number(longitude),
+      sublocality,
+      area,
+      city,
+      state,
+      country,
+      approxArea,
+    },
+  });
+});
+
+// GET /api/location/me  (Protected — owner reads back saved location)
+const getMyLocation = asyncHandler(async (req, res) => {
+  const userLocation = await Location.findOne({ userId: req.user.userId }).lean();
+  if (!userLocation) {
+    return res.status(200).json({ success: true, location: null });
+  }
+  const [longitude, latitude] = userLocation.location?.coordinates || [0, 0];
+  res.status(200).json({
+    success: true,
+    location: {
+      latitude,
+      longitude,
+      sublocality: userLocation.sublocality || "",
+      area: userLocation.area || "",
+      city: userLocation.city || "",
+      state: userLocation.state || "",
+      country: userLocation.country || "",
+      approxArea: [userLocation.sublocality, userLocation.area, userLocation.city]
+        .filter(Boolean)
+        .join(", "),
+    },
   });
 });
 
@@ -187,6 +245,7 @@ const resolveLocationEloc = asyncHandler(async (req, res) => {
 
 module.exports = {
   updateLocation,
+  getMyLocation,
   getNearbyTutors,
   getLocationStatus,
   searchLocation,
