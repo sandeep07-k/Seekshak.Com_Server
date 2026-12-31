@@ -11,6 +11,7 @@ const {
   isValidCoordinatePair,
   escapeRegex,
 } = require("../utils/helpers");
+const { forwardGeocodeAddress } = require("../utils/mappls");
 
 const getExpiryDays = () => parseInt(process.env.POST_EXPIRY_DAYS, 10) || 60;
 
@@ -124,6 +125,24 @@ const createPost = asyncHandler(async (req, res) => {
     latVal = Number(latitude);
     lonVal = Number(longitude);
     coordinates = [lonVal, latVal];
+  } else if (area || city || sublocality) {
+    // Silent forward geocode when user types/edits Area, City, State without GPS coordinates
+    const geo = await forwardGeocodeAddress({
+      sublocality,
+      area,
+      city: city || user.city,
+      state: state || user.state,
+      country: country || user.country || "India",
+    });
+    if (geo) {
+      latVal = geo.latitude;
+      lonVal = geo.longitude;
+      coordinates = [lonVal, latVal];
+    } else if (mode !== "online" && user.location?.coordinates?.some((v) => v !== 0)) {
+      coordinates = user.location.coordinates;
+      lonVal = coordinates[0];
+      latVal = coordinates[1];
+    }
   } else if (mode !== "online" && user.location?.coordinates?.some((v) => v !== 0)) {
     coordinates = user.location.coordinates;
     lonVal = coordinates[0];
@@ -413,6 +432,12 @@ const updatePost = asyncHandler(async (req, res) => {
     post.feeAmount = parseFeeAmount(req.body.fee ?? post.fee, req.body.feeAmount);
   }
 
+  const addressChanged =
+    req.body.sublocality !== undefined ||
+    req.body.area !== undefined ||
+    req.body.city !== undefined ||
+    req.body.state !== undefined;
+
   if (req.body.latitude !== undefined && req.body.longitude !== undefined) {
     if (!isValidCoordinatePair(req.body.latitude, req.body.longitude)) {
       throw new AppError("Invalid latitude or longitude coordinates", 400);
@@ -423,6 +448,22 @@ const updatePost = asyncHandler(async (req, res) => {
       type: "Point",
       coordinates: [post.longitude, post.latitude],
     };
+  } else if (addressChanged && (post.area || post.city || post.sublocality)) {
+    const geo = await forwardGeocodeAddress({
+      sublocality: post.sublocality,
+      area: post.area,
+      city: post.city,
+      state: post.state,
+      country: post.country || "India",
+    });
+    if (geo) {
+      post.latitude = geo.latitude;
+      post.longitude = geo.longitude;
+      post.location = {
+        type: "Point",
+        coordinates: [geo.longitude, geo.latitude],
+      };
+    }
   }
 
   await post.save();

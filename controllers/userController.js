@@ -21,6 +21,7 @@ const {
 } = require("../utils/helpers");
 const { notifyUser } = require("../utils/notify");
 const { deletePublicProfileImage, deletePrivateKycDocument } = require("../utils/storage");
+const { forwardGeocodeAddress } = require("../utils/mappls");
 
 const recalculateTutorRating = async (tutorObjectId) => {
   const stats = await Review.aggregate([
@@ -113,6 +114,12 @@ exports.updateProfile = asyncHandler(async (req, res) => {
   if (country !== undefined) user.country = country.trim();
   if (approxArea !== undefined) user.approxArea = approxArea.trim();
 
+  const addressChanged =
+    sublocality !== undefined ||
+    area !== undefined ||
+    city !== undefined ||
+    state !== undefined;
+
   if (latitude !== undefined && longitude !== undefined) {
     if (!isValidCoordinatePair(latitude, longitude)) {
       throw new AppError("Invalid latitude or longitude coordinates", 400);
@@ -121,6 +128,37 @@ exports.updateProfile = asyncHandler(async (req, res) => {
       type: "Point",
       coordinates: [Number(longitude), Number(latitude)],
     };
+  } else if (addressChanged && (user.area || user.city || user.sublocality)) {
+    const geo = await forwardGeocodeAddress({
+      sublocality: user.sublocality,
+      area: user.area,
+      city: user.city,
+      state: user.state,
+      country: user.country || "India",
+    });
+    if (geo) {
+      user.location = {
+        type: "Point",
+        coordinates: [geo.longitude, geo.latitude],
+      };
+      user.approxArea = [user.sublocality, user.area, user.city].filter(Boolean).join(", ");
+      await Location.findOneAndUpdate(
+        { userId: user.userId },
+        {
+          $set: {
+            user: user._id,
+            userId: user.userId,
+            location: user.location,
+            sublocality: user.sublocality,
+            area: user.area,
+            city: user.city,
+            state: user.state,
+            country: user.country || "India",
+          },
+        },
+        { upsert: true, new: true }
+      );
+    }
   }
 
   if (user.role === "student" && studentProfile && typeof studentProfile === "object") {

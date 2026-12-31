@@ -325,9 +325,117 @@ const resolveEloc = async (eloc) => {
   };
 };
 
+// Forward-geocode a manually typed Indian address (Area / City / State) into private [lat, lon]
+// Preserves the user's visible text; silently enriches coordinates for nearby matching.
+const forwardGeocodeAddress = async ({
+  sublocality = "",
+  area = "",
+  city = "",
+  state = "",
+  country = "India",
+} = {}) => {
+  const clean = (s) => String(s || "").trim();
+  const queryParts = [clean(sublocality), clean(area), clean(city), clean(state)]
+    .filter(Boolean)
+    .filter((v, i, arr) => arr.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === i);
+
+  if (queryParts.length === 0) return null;
+  const fullQuery = queryParts.join(", ");
+
+  let pincode = "";
+  let mapplsSubDistrict = "";
+  let mapplsLocality = "";
+  let mapplsVillage = "";
+  let mapplsCity = clean(city);
+  let mapplsState = clean(state);
+
+  // 1. Ask Mappls Geocode first (best understanding of Indian chaurahas/villages/pincodes)
+  if (isMapplsConfigured()) {
+    try {
+      const headers = {};
+      let url = `https://search.mappls.com/search/address/geocode?address=${encodeURIComponent(fullQuery)}`;
+      if (hasRestKey()) {
+        url += `&access_token=${encodeURIComponent(process.env.MAPPLS_REST_API_KEY)}`;
+      } else {
+        const token = await getAccessToken();
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      const res = await fetch(url, { headers });
+      if (res.ok) {
+        const data = await res.json();
+        const cop = data?.copResults;
+        if (cop) {
+          pincode = clean(cop.pincode);
+          mapplsSubDistrict = clean(cop.subDistrict);
+          mapplsLocality = clean(cop.locality || cop.subLocality);
+          mapplsVillage = clean(cop.village);
+          mapplsCity = cleanCityName(cop.city || cop.district || mapplsCity);
+          mapplsState = clean(cop.state) || mapplsState;
+
+          const mLat = Number(cop.latitude ?? cop.lat);
+          const mLon = Number(cop.longitude ?? cop.lng);
+          if (Number.isFinite(mLat) && Number.isFinite(mLon) && mLat !== 0 && mLon !== 0) {
+            return {
+              provider: "mappls",
+              latitude: mLat,
+              longitude: mLon,
+              pincode,
+              city: mapplsCity,
+              state: mapplsState,
+            };
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("Mappls forward geocode failed, falling back for coordinates:", err.message);
+    }
+  }
+
+  // 2. Resolve coordinates from the Mappls-enriched address via Nominatim (India only)
+  const candidates = [
+    fullQuery,
+    [mapplsLocality || mapplsVillage, mapplsCity, mapplsState].filter(Boolean).join(", "),
+    pincode ? `${pincode}, ${country || "India"}` : "",
+    [mapplsSubDistrict, mapplsState].filter(Boolean).join(", "),
+    [mapplsCity || clean(city), mapplsState || clean(state), country || "India"]
+      .filter(Boolean)
+      .join(", "),
+  ].filter((q, i, arr) => q && arr.indexOf(q) === i);
+
+  for (const q of candidates) {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(q)}`,
+        { headers: { "User-Agent": "Seekshak.com/2.0" } }
+      );
+      if (!res.ok) continue;
+      const items = await res.json();
+      const first = items?.[0];
+      const lat = Number(first?.lat);
+      const lon = Number(first?.lon);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        return {
+          provider: isMapplsConfigured() ? "mappls+nominatim" : "nominatim",
+          latitude: lat,
+          longitude: lon,
+          pincode,
+          city: mapplsCity,
+          state: mapplsState,
+        };
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+
+  return null;
+};
+
 module.exports = {
   isMapplsConfigured,
   reverseGeocode,
+  forwardGeocodeAddress,
   searchPlaces,
   resolveEloc,
 };
