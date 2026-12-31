@@ -67,14 +67,11 @@ const normalizeMapplsAddress = (item = {}, fallbackLat, fallbackLon) => {
   const subDistrict = String(item.subDistrict || "").trim();
   const poi = String(item.poi || "").trim();
 
-  // Best human-readable neighborhood/sublocality (never "Unnamed Road")
+  // Best human-readable neighborhood/sublocality (matches Android LocationHelper.kt)
   const sublocality = subSubLocality || subLocality || village || poi || cleanStreet || "";
 
-  // Best broader area / locality
-  let area = locality || subLocality || village || subDistrict || poi || cleanStreet || "";
-  if (area && area.toLowerCase() === sublocality.toLowerCase() && subDistrict) {
-    area = subDistrict;
-  }
+  // Keep area as the actual locality/village (do NOT overwrite with broad subDistrict like "Maner")
+  const area = locality || subLocality || village || poi || cleanStreet || subDistrict || "";
 
   // Strip trailing " District" (e.g. "Patna District" -> "Patna")
   const city = cleanCityName(item.city || item.district || subDistrict || "");
