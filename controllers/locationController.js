@@ -8,6 +8,12 @@ const {
   buildPaginationMeta,
   escapeRegex,
 } = require("../utils/helpers");
+const {
+  isMapplsConfigured,
+  reverseGeocode,
+  searchPlaces,
+  resolveEloc,
+} = require("../utils/mappls");
 
 // POST /api/location/update  (Protected)
 const updateLocation = asyncHandler(async (req, res) => {
@@ -138,7 +144,52 @@ const getNearbyTutors = asyncHandler(async (req, res) => {
   });
 });
 
+// GET /api/location/status  (Public — tells client whether Mappls keys are active)
+const getLocationStatus = (req, res) => {
+  res.status(200).json({
+    success: true,
+    provider: isMapplsConfigured() ? "mappls" : "photon",
+    mapplsConfigured: isMapplsConfigured(),
+  });
+};
+
+// GET /api/location/search?q=Langertoli&lat=&lon=  (Public autosuggest proxy)
+const searchLocation = asyncHandler(async (req, res) => {
+  const { q, lat, lon } = req.query;
+  if (!q || String(q).trim().length < 2) {
+    return res.status(200).json({
+      success: true,
+      provider: isMapplsConfigured() ? "mappls" : "photon",
+      suggestions: [],
+    });
+  }
+  const result = await searchPlaces({ query: q, lat, lon });
+  res.status(200).json({ success: true, ...result });
+});
+
+// GET /api/location/reverse-geocode?lat=&lon=  (Public reverse geocode proxy)
+const reverseGeocodeLocation = asyncHandler(async (req, res) => {
+  const { lat, lon } = req.query;
+  if (lat === undefined || lon === undefined || !isValidCoordinatePair(lat, lon)) {
+    throw new AppError("Valid latitude (lat) and longitude (lon) are required", 400);
+  }
+  const address = await reverseGeocode({ lat: Number(lat), lon: Number(lon) });
+  res.status(200).json({ success: true, address });
+});
+
+// GET /api/location/eloc?eloc=XXXXXX  (Public Mappls eLoc resolver)
+const resolveLocationEloc = asyncHandler(async (req, res) => {
+  const { eloc } = req.query;
+  if (!eloc) throw new AppError("eloc query parameter is required", 400);
+  const address = await resolveEloc(eloc);
+  res.status(200).json({ success: true, address });
+});
+
 module.exports = {
   updateLocation,
   getNearbyTutors,
+  getLocationStatus,
+  searchLocation,
+  reverseGeocodeLocation,
+  resolveLocationEloc,
 };

@@ -68,6 +68,19 @@ const ensureOwnership = (post, userId) => {
   }
 };
 
+// Privacy: never expose exact GPS coordinates in public post responses.
+// Coordinates stay stored privately in MongoDB for $geoNear matching & distanceInKm.
+const sanitizePublicPost = (post) => {
+  if (!post) return null;
+  const obj = typeof post.toObject === "function" ? post.toObject() : { ...post };
+  delete obj.latitude;
+  delete obj.longitude;
+  delete obj.location;
+  delete obj.calculatedDistance;
+  delete obj.__v;
+  return obj;
+};
+
 // POST /api/posts  (Protected — student only)
 const createPost = asyncHandler(async (req, res) => {
   const user = await User.findOne({ userId: req.user.userId });
@@ -240,7 +253,7 @@ const listPosts = asyncHandler(async (req, res) => {
 
   res.status(200).json({
     success: true,
-    posts,
+    posts: posts.map(sanitizePublicPost),
     pagination: buildPaginationMeta(total, page, limit),
   });
 });
@@ -298,7 +311,7 @@ const getNearbyPosts = asyncHandler(async (req, res) => {
   ]);
 
   const total = result?.meta?.[0]?.total || 0;
-  const posts = result?.items || [];
+  const posts = (result?.items || []).map(sanitizePublicPost);
 
   res.status(200).json({
     success: true,
@@ -356,7 +369,7 @@ const getPostById = asyncHandler(async (req, res) => {
 
   res.status(200).json({
     success: true,
-    post,
+    post: sanitizePublicPost(post),
     viewer: { isSaved, myApplication },
   });
 });
